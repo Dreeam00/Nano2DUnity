@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>NanoUnity - Final Edition</title>
+    <style>
+        /* --- VSCode / Unity Dark Theme --- */
+        :root {
+            --bg-dark: #1e1e1e; --bg-panel: #252526; --bg-header: #333333;
+            --accent: #e67e22; /* Blender Orange / Unity Selection */
+            --border: #3e3e42; --text: #cccccc; --text-muted: #858585;
+            --btn-hover: #444444; --btn-active: #007acc;
+        }
+        * { box-sizing: border-box; }
+        body { 
+            margin: 0; height: 100vh; background: var(--bg-dark); color: var(--text); 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow: hidden;
+            display: grid;
+            /* Layout: Header / (Left+Center+Right) / Bottom */
+            grid-template-columns: 260px 1fr 320px;
+            grid-template-rows: 35px 1fr 200px;
+            grid-template-areas: 
+                "header header header"
+                "list   view   prop"
+                "list   editor prop";
+            transition: grid-template-columns 0.3s ease, grid-template-rows 0.3s ease;
+        }
+
+        /* --- Panel Toggle States --- */
+        body.hide-left { grid-template-columns: 0px 1fr 320px; }
+        body.hide-right { grid-template-columns: 260px 1fr 0px; }
+        body.hide-left.hide-right { grid-template-columns: 0px 1fr 0px; }
+        body.hide-left #outliner, body.hide-right #properties { opacity: 0; pointer-events: none; }
+
+        /* --- Play Mode (Fullscreen) --- */
+        body.play-mode { 
+            grid-template-columns: 0 1fr 0 !important; 
+            grid-template-rows: 0 1fr 0 !important; 
+        }
+        body.play-mode header, body.play-mode #script-panel { display: none; }
+        body.play-mode #viewport { background: #000; border: none; }
+        body.play-mode canvas { box-shadow: none; }
+
+        /* --- Header --- */
+        header { 
+            grid-area: header; background: var(--bg-header); border-bottom: 1px solid var(--border); 
+            display: flex; align-items: center; padding: 0 10px; gap: 10px; font-size: 13px; user-select: none;
+        }
+        .logo { font-weight: bold; color: var(--accent); margin-right: 10px; letter-spacing: 1px; }
+        .menu-item { 
+            cursor: pointer; padding: 5px 10px; border-radius: 3px; transition: background 0.2s; 
+        }
+        .menu-item:hover { background: var(--btn-hover); color: white; }
+        .btn-play { 
+            margin-left: auto; background: #2ea043; color: white; border: none; 
+            padding: 5px 15px; border-radius: 3px; cursor: pointer; font-weight: bold; display: flex; align-items: center; gap: 5px;
+        }
+        .btn-play:hover { background: #3fb954; }
+
+        /* --- Common Panels --- */
+        .panel-header {
+            height: 30px; background: #2d2d2d; border-bottom: 1px solid var(--border);
+            display: flex; justify-content: space-between; align-items: center; padding: 0 10px;
+            font-size: 11px; font-weight: bold; color: var(--text-muted); text-transform: uppercase;
+        }
+        .close-btn { cursor: pointer; font-size: 16px; width: 20px; text-align: center; }
+        .close-btn:hover { color: white; }
+
+        /* --- Outliner (Left) --- */
+        #outliner { grid-area: list; background: var(--bg-panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+        #obj-list { flex: 1; overflow-y: auto; padding: 5px; }
+        .obj-item { 
+            padding: 4px 8px; cursor: pointer; font-size: 13px; display: flex; align-items: center; 
+            border-radius: 3px; margin-bottom: 1px; color: #ddd; 
+        }
+        .obj-item:hover { background: #383838; }
+        .obj-item.active { background: #444; color: white; border-left: 3px solid var(--accent); }
+        .obj-icon { font-size: 10px; width: 15px; opacity: 0.7; }
+
+        /* --- Viewport (Center) --- */
+        #viewport { 
+            grid-area: view; background: #111; position: relative; overflow: auto; 
+            display: flex; justify-content: center; align-items: center; 
+            background-image: radial-gradient(#333 1px, transparent 1px); background-size: 20px 20px; /* Grid Pattern */
+        }
+        canvas { background: #222; box-shadow: 0 0 30px rgba(0,0,0,0.5); }
+
+        /* --- Inspector (Right) --- */
+        #properties { grid-area: prop; background: var(--bg-panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+        #inspector-container { overflow-y: auto; flex: 1; }
+
+        /* --- Script Editor (Bottom) --- */
+        #script-panel { grid-area: editor; background: var(--bg-dark); border-top: 1px solid var(--border); display: flex; flex-direction: column; }
+        textarea#code-editor { 
+            flex: 1; background: #1e1e1e; color: #d4d4d4; border: none; resize: none; padding: 10px; 
+            font-family: 'Consolas', 'Monaco', monospace; font-size: 13px; line-height: 1.5; outline: none; 
+        }
+        
+        /* --- Modal (Help) --- */
+        #help-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 999; justify-content: center; align-items: center; backdrop-filter: blur(2px); }
+        .modal-box { background: #252526; width: 700px; max-height: 80vh; border: 1px solid #444; border-radius: 6px; box-shadow: 0 20px 50px rgba(0,0,0,0.7); display: flex; flex-direction: column; }
+        .modal-body { padding: 20px; overflow-y: auto; color: #ccc; font-size: 14px; line-height: 1.6; }
+        .table-ref { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+        .table-ref td { border-bottom: 1px solid #333; padding: 8px; }
+        .table-ref td:first-child { font-family: monospace; color: #9cdcfe; width: 240px; }
+
+        /* Utility */
+        #file-input { display: none; }
+    </style>
+</head>
+<body>
+
+    <!-- 1. Header Menu -->
+    <header>
+        <div class="logo">NanoUnity</div>
+        <div class="menu-item" onclick="Editor.saveProject()">💾 Save</div>
+        <div class="menu-item" onclick="document.getElementById('file-input').click()">📂 Load</div>
+        <div class="menu-item" onclick="Editor.toggleSidebar('left')">👁️ Hierarchy</div>
+        <div class="menu-item" onclick="Editor.toggleSidebar('right')">👁️ Inspector</div>
+        <div class="menu-item" onclick="Editor.showHelp()">❓ Help</div>
+        <button class="btn-play" onclick="Editor.togglePlay()"><span>▶</span> Play</button>
+    </header>
+
+    <!-- 2. Hierarchy Panel -->
+    <div id="outliner">
+        <div class="panel-header">Hierarchy <span class="close-btn" onclick="Editor.toggleSidebar('left')">×</span></div>
+        <div id="obj-list"></div>
+        <div style="padding:10px; border-top:1px solid var(--border);">
+            <button style="width:100%; padding:6px; background:#444; color:#fff; border:none; cursor:pointer; border-radius:3px;" onclick="Editor.addEmpty()">+ Add Object</button>
+        </div>
+    </div>
+
+    <!-- 3. Scene Viewport -->
+    <div id="viewport">
+        <canvas id="game-canvas" width="800" height="450"></canvas>
+    </div>
+
+    <!-- 4. Inspector Panel -->
+    <div id="properties">
+        <div class="panel-header">Inspector <span class="close-btn" onclick="Editor.toggleSidebar('right')">×</span></div>
+        <div id="inspector-container"></div>
+    </div>
+
+    <!-- 5. Script Editor -->
+    <div id="script-panel">
+        <div class="panel-header" style="background:var(--bg-panel);">
+            <span>JavaScript Editor (update loop)</span>
+            <div>
+                <span style="font-size:10px; margin-right:10px; opacity:0.6;">Ctrl+S to Apply</span>
+                <button onclick="Editor.applyScript()" id="btn-apply" style="background:#007acc; color:white; border:none; padding:2px 10px; cursor:pointer; border-radius:2px;">Apply</button>
+            </div>
+        </div>
+        <textarea id="code-editor" spellcheck="false" placeholder="// Select an object to start coding..."></textarea>
+    </div>
+
+    <!-- 6. Help Modal -->
+    <div id="help-modal" onclick="if(event.target === this) Editor.hideHelp()">
+        <div class="modal-box">
+            <div class="panel-header" style="font-size:14px; padding:15px; height:auto;">
+                NanoUnity Reference
+                <span class="close-btn" onclick="Editor.hideHelp()">×</span>
+            </div>
+            <div class="modal-body">
+                <h3>🎮 How to Use</h3>
+                <p>オブジェクトを選択し、下のScript Editorでコードを書いて「Apply」を押してください。</p>
+                
+                <h3>📜 API Reference (for Script)</h3>
+                <table class="table-ref">
+                    <tr><td>this.x / this.y</td><td>位置 (Position)</td></tr>
+                    <tr><td>this.rotation / this.scale</td><td>回転 (角度) / 大きさ (倍率)</td></tr>
+                    <tr><td>this.show() / this.hide()</td><td>表示 / 非表示</td></tr>
+                    <tr><td>Input.getKey("ArrowRight")</td><td>キー入力 (true/false)</td></tr>
+                    <tr><td>this.isColliding("Name")</td><td>当たり判定 (true/false)</td></tr>
+                    <tr><td>broadcast("Event")</td><td>メッセージを送る (全員に通知)</td></tr>
+                    <tr><td>received("Event")</td><td>メッセージを受け取ったら true</td></tr>
+                    <tr><td>Globals.score = 100</td><td>共有変数 (どこからでもアクセス可)</td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="file-input" accept=".json">
+
+    <!-- LIL-GUI (Tweakpane replacement for lighter weight) or Tweakpane -->
+    <script type="module">
+        import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.3/dist/tweakpane.min.js';
+
+        // ==========================================
+        // 1. Core Systems (Global)
+        // ==========================================
+        window.World = {
+            width: 800, height: 450, gravity: 0.5, bgColor: '#222222',
+            resize: function(w, h) {
+                this.width = w; this.height = h;
+                const c = document.getElementById('game-canvas');
+                c.width = w; c.height = h;
+            }
+        };
+
+        window.Globals = { score: 0, state: 0 }; // Shared variables
+
+        // Messaging System (Scratch Broadcast)
+        window.Msg = {
+            current: new Set(), next: new Set(),
+            send: function(msg) { this.next.add(msg); },
+            has: function(msg) { return this.current.has(msg); },
+            flip: function() { this.current = this.next; this.next = new Set(); }
+        };
+
+        window.Input = {
+            keys: {},
+            getKey: function(k) { return !!this.keys[k]; },
+            init: function() {
+                window.addEventListener('keydown', e => { 
+                    this.keys[e.key] = true; 
+                    if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key) && document.body.classList.contains('play-mode')) e.preventDefault();
+                });
+                window.addEventListener('keyup', e => this.keys[e.key] = false);
+            }
+        };
+        window.Input.init();
+
+        window.Physics = {
+            checkCollision: function(a, b) {
+                const awX = a.worldX, awY = a.worldY;
+                const bwX = b.worldX, bwY = b.worldY;
+                return awX < bwX + b.width && awX + a.width > bwX && awY < bwY + b.height && awY + a.height > bwY;
+            }
+        };
+
+        window.scene = [];
+
+        // ==========================================
+        // 2. GameObject Class
+        // ==========================================
+        class GameObject {
+            constructor(name) {
+                this.id = Date.now() + Math.random();
+                this.name = name;
+                this.active = true;
+                this.parent = null; 
+                
+                // Transform
+                this.x = 0; this.y = 0;
+                this.width = 40; this.height = 40;
+                this.rotation = 0; this.scale = 1;
+                
+                // Visual
+                this.color = '#cccccc';
+                this.imageSrc = ''; this.image = null;
+
+                // Physics
+                this.useGravity = false; this.isStatic = false;
+                this.vx = 0; this.vy = 0; this.friction = 0.9;
+                this.isGrounded = false;
+
+                // Logic
+                this.scriptText = "// Write code here";
+                this.updateFunc = function() {};
+            }
+
+            // Global Coordinates (Recursive)
+            get worldX() { return this.parent ? this.parent.worldX + this.x : this.x; }
+            get worldY() { return this.parent ? this.parent.worldY + this.y : this.y; }
+
+            // Methods for Scripting
+            show() { this.active = true; }
+            hide() { this.active = false; }
+            broadcast(msg) { window.Msg.send(msg); }
+            received(msg) { return window.Msg.has(msg); }
+            loadImage(url) {
+                this.imageSrc = url;
+                if(url) { this.image = new Image(); this.image.src = url; } else { this.image = null; }
+            }
+            isColliding(name) {
+                const t = window.scene.find(o => o.name === name);
+                return t && t.active && window.Physics.checkCollision(this, t);
+            }
+
+            // Main Update Loop
+            update() {
+                if (!this.active) return;
+                
+                // 1. Run User Script
+                try { this.updateFunc(); } catch(e){}
+                
+                // 2. Physics (Only if not static and has no parent)
+                if (!this.isStatic && !this.parent) {
+                    if (this.useGravity) this.vy += window.World.gravity;
+
+                    // Y Movement & Collision
+                    this.y += this.vy;
+                    this.isGrounded = false;
+                    window.scene.forEach(other => {
+                        if (this === other || !other.isStatic || !other.active) return;
+                        if (window.Physics.checkCollision(this, other)) {
+                            if (this.vy > 0) { this.y = other.worldY - this.height; this.vy = 0; this.isGrounded = true; }
+                            else if (this.vy < 0) { this.y = other.worldY + other.height; this.vy = 0; }
+                        }
+                    });
+                    // Floor Check
+                    if (this.y + this.height > window.World.height) { 
+                        this.y = window.World.height - this.height; this.vy = 0; this.isGrounded = true; 
+                    }
+
+                    // X Movement & Collision
+                    this.x += this.vx;
+                    window.scene.forEach(other => {
+                        if (this === other || !other.isStatic || !other.active) return;
+                        if (window.Physics.checkCollision(this, other)) {
+                            if (this.vx > 0) { this.x = other.worldX - this.width; this.vx = 0; }
+                            else if (this.vx < 0) { this.x = other.worldX + other.width; this.vx = 0; }
+                        }
+                    });
+
+                    this.vx *= this.friction;
+                }
+            }
+
+            draw(ctx) {
+                if (!this.active) return;
+                ctx.save();
+                
+                // Calculate draw position based on hierarchy
+                const dx = this.worldX, dy = this.worldY;
+                ctx.translate(dx + this.width/2, dy + this.height/2);
+                ctx.rotate(this.rotation * Math.PI / 180);
+                ctx.scale(this.scale, this.scale);
+
+                if (this.image && this.image.complete) {
+                    ctx.drawImage(this.image, -this.width/2, -this.height/2, this.width, this.height);
+                } else {
+                    ctx.fillStyle = this.color;
+                    ctx.fillRect(-this.width/2, -this.height/2, this.width, this.height);
+                }
+
+                // Selection Highlight
+                if (this === Editor.selectedObject && !document.body.classList.contains('play-mode')) {
+                    ctx.strokeStyle = '#e67e22'; ctx.lineWidth = 2;
+                    ctx.strokeRect(-this.width/2 -2, -this.height/2 -2, this.width+4, this.height+4);
+                }
+                ctx.restore();
+            }
+
+            toJSON() {
+                return {
+                    name: this.name, x: this.x, y: this.y, width: this.width, height: this.height,
+                    rotation: this.rotation, scale: this.scale, color: this.color, imageSrc: this.imageSrc,
+                    useGravity: this.useGravity, isStatic: this.isStatic, active: this.active,
+                    scriptText: this.scriptText, parentId: this.parent ? this.parent.id : null, id: this.id
+                };
+            }
+        }
+
+        // ==========================================
+        // 3. Editor Logic
+        // ==========================================
+        const Editor = {
+            selectedObject: null,
+            pane: new Pane({ container: document.getElementById('inspector-container') }),
+            
+            toggleSidebar: function(s) { document.body.classList.toggle('hide-'+s); },
+            showHelp: function() { document.getElementById('help-modal').style.display = 'flex'; },
+            hideHelp: function() { document.getElementById('help-modal').style.display = 'none'; },
+
+            addEmpty: function() {
+                const obj = new GameObject("New Object");
+                obj.x = window.World.width/2 - 20; obj.y = window.World.height/2 - 20;
+                window.scene.push(obj);
+                this.refreshHierarchy(); this.select(obj);
+            },
+
+            select: function(obj) {
+                this.selectedObject = obj;
+                this.refreshHierarchy(); this.refreshInspector();
+            },
+
+            refreshHierarchy: function() {
+                const list = document.getElementById('obj-list');
+                list.innerHTML = '';
+                const render = (obj, depth) => {
+                    const el = document.createElement('div');
+                    el.className = 'obj-item';
+                    if(obj===this.selectedObject) el.classList.add('active');
+                    el.style.paddingLeft = (depth*15+5) + 'px';
+                    el.innerHTML = `<span class="obj-icon">${obj.active?'👁️':'🚫'}</span> ${obj.name}`;
+                    el.onclick = () => this.select(obj);
+                    list.appendChild(el);
+                    window.scene.filter(c => c.parent === obj).forEach(c => render(c, depth+1));
+                };
+                window.scene.filter(o => !o.parent).forEach(o => render(o, 0));
+            },
+
+            refreshInspector: function() {
+                while(this.pane.children.length > 0) this.pane.remove(this.pane.children[0]);
+                const ed = document.getElementById('code-editor');
+
+                if (this.selectedObject) {
+                    const obj = this.selectedObject;
+                    ed.disabled = false; ed.value = obj.scriptText;
+
+                    this.pane.addBinding(obj, 'name').on('change', ()=>this.refreshHierarchy());
+                    this.pane.addBinding(obj, 'active').on('change', ()=>this.refreshHierarchy());
+                    
+                    const f1 = this.pane.addFolder({title: 'Transform'});
+                    f1.addBinding(obj, 'x'); f1.addBinding(obj, 'y');
+                    f1.addBinding(obj, 'width'); f1.addBinding(obj, 'height');
+                    f1.addBinding(obj, 'rotation'); f1.addBinding(obj, 'scale', {min:0.1, max:5});
+
+                    const pOpts = { 'None': null };
+                    window.scene.forEach(o => { if(o!==obj && o.id!==obj.id) pOpts[o.name] = o.id; });
+                    this.pane.addBinding({pid: obj.parent?obj.parent.id:null}, 'pid', {options: pOpts, label:'Parent'})
+                        .on('change', (ev)=>{ obj.parent = ev.value?window.scene.find(s=>s.id===ev.value):null; this.refreshHierarchy(); });
+
+                    const f2 = this.pane.addFolder({title: 'Appearance'});
+                    f2.addBinding(obj, 'color');
+                    f2.addBinding(obj, 'imageSrc', {label:'Image URL'}).on('change', (ev)=>obj.loadImage(ev.value));
+
+                    const f3 = this.pane.addFolder({title: 'Physics'});
+                    f3.addBinding(obj, 'useGravity');
+                    f3.addBinding(obj, 'isStatic');
+                } else {
+                    ed.disabled = true; ed.value = ""; ed.placeholder = "// Select an object...";
+                    const fW = this.pane.addFolder({title: 'World Settings'});
+                    fW.addBinding(window.World, 'width', {min:100, max:1920}).on('change', (ev)=>window.World.resize(ev.value, window.World.height));
+                    fW.addBinding(window.World, 'height', {min:100, max:1080}).on('change', (ev)=>window.World.resize(window.World.width, ev.value));
+                    fW.addBinding(window.World, 'bgColor');
+                }
+            },
+
+            applyScript: function() {
+                if(!this.selectedObject) return;
+                const obj = this.selectedObject;
+                obj.scriptText = document.getElementById('code-editor').value;
+                try {
+                    obj.updateFunc = new Function(obj.scriptText);
+                    const btn = document.getElementById('btn-apply');
+                    btn.style.background = "#2ea043"; setTimeout(()=>btn.style.background="#007acc", 600);
+                } catch(e) { alert("Syntax Error: " + e); }
+            },
+
+            togglePlay: function() {
+                document.body.classList.toggle('play-mode');
+                const c = document.getElementById('game-canvas');
+                if (document.body.classList.contains('play-mode')) {
+                    if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+                    c.style.width='100vw'; c.style.height='100vh'; c.focus(); window.focus();
+                } else {
+                    if(document.exitFullscreen) document.exitFullscreen();
+                    c.style.width=''; c.style.height='';
+                }
+            },
+
+            saveProject: function() {
+                const data = { world: window.World, objects: window.scene.map(o => o.toJSON()) };
+                const blob = new Blob([JSON.stringify(data)], {type: "application/json"});
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob); a.download = "nanounity_project.json"; a.click();
+            },
+
+            loadProject: function(file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = JSON.parse(e.target.result);
+                        window.World.resize(data.world.width, data.world.height);
+                        window.World.bgColor = data.world.bgColor || '#222';
+                        window.scene = [];
+                        const idMap = {};
+                        data.objects.forEach(d => {
+                            const obj = new GameObject(d.name);
+                            Object.assign(obj, d);
+                            obj.loadImage(d.imageSrc);
+                            obj.updateFunc = new Function(d.scriptText);
+                            window.scene.push(obj);
+                            idMap[obj.id] = obj;
+                        });
+                        data.objects.forEach(d => { if(d.parentId) idMap[d.id].parent = idMap[d.parentId]; });
+                        this.select(null); this.refreshHierarchy(); alert("Loaded!");
+                    } catch(err) { alert("Error: " + err); }
+                };
+                reader.readAsText(file);
+            }
+        };
+        window.Editor = Editor;
+
+        document.getElementById('code-editor').addEventListener('keydown', e => { if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault(); Editor.applyScript();} });
+        document.getElementById('file-input').addEventListener('change', (e) => Editor.loadProject(e.target.files[0]));
+
+        // ==========================================
+        // 4. Initial Scene Demo
+        // ==========================================
+        const p1 = new GameObject("Player"); p1.x=100; p1.y=200; p1.useGravity=true; p1.color="#3498db";
+        p1.scriptText = `// WASD or Arrows to Move
+if(Input.getKey('ArrowRight')) this.vx = 5; 
+if(Input.getKey('ArrowLeft')) this.vx = -5; 
+// Jump
+if(Input.getKey(' ') && this.isGrounded) {
+    this.vy = -12;
+    broadcast("Jump"); // Notify others
+}`;
+        p1.updateFunc = new Function(p1.scriptText);
+
+        const hat = new GameObject("Hat"); hat.width=30; hat.height=10; hat.y=-30; hat.color="gold"; hat.parent=p1;
+
+        const floor = new GameObject("Ground"); floor.y=400; floor.width=800; floor.height=50; floor.isStatic=true; floor.color="#444";
+        
+        const signal = new GameObject("Signal"); signal.x=400; signal.y=100; signal.active=false; signal.color="yellow";
+        signal.scriptText = `// Show when Player jumps
+if(received("Jump")) { this.show(); this.scale=2; }
+if(this.active) { this.scale -= 0.1; if(this.scale<0) this.hide(); }`;
+        signal.updateFunc = new Function(signal.scriptText);
+
+        window.scene.push(p1, floor, hat, signal);
+        Editor.refreshHierarchy();
+
+        // ==========================================
+        // 5. Game Loop
+        // ==========================================
+        const ctx = document.getElementById('game-canvas').getContext('2d');
+        function loop() {
+            window.Msg.flip(); // Update message buffer
+            ctx.fillStyle = window.World.bgColor; ctx.fillRect(0,0, window.World.width, window.World.height);
+            
+            window.scene.forEach(obj => { obj.update(); obj.draw(ctx); });
+            requestAnimationFrame(loop);
+        }
+        loop();
+
+    </script>
+</body>
+</html>
